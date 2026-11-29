@@ -325,7 +325,7 @@ function renderAll() {
   $('user-label').textContent = `${state.user?.name || ''}${isAdmin() ? ' · Admin' : ''}`;
   $('admin-only').classList.toggle('hidden', !isAdmin());
   document.querySelectorAll('.admin-action').forEach(el => el.classList.toggle('hidden', !isAdmin()));
-  renderDashboard(); renderHistory(); renderAccounts(); renderLoans(); renderPayments(); renderInstallments(); renderVouchers(); uxMethodOptions(); renderUpcoming(); uxHeroInst(); renderSelects(); renderBudgets(); renderAdmin(); uxSettingsUI(); uxForm();
+  renderDashboard(); renderHistory(); renderAccounts(); renderLoans(); renderPayments(); renderInstallments(); renderVouchers(); uxMethodOptions(); renderUpcoming(); uxHeroInst(); renderSelects(); renderBudgets(); renderAdmin(); uxSettingsUI(); uxForm(); uxInsightsRefresh(); uxHomeTrend();
   if (!UXS.restored && state.accounts.length) { uxRestoreLast(); UXS.restored = true; }
 }
 
@@ -355,7 +355,7 @@ function renderDashboard() {
   const top = Object.entries(groups).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const month = {};
   state.transactions.filter(t => t.type === 'expense' && !isLoanTx(t) && !isVoucherPay(t) && inPeriod(t, P)).forEach(t => { month[t.category] = (month[t.category] || 0) + t.amount; });
-  const rows = top.map(([k, v]) => `<div class="summary-row"><span>${catIcon(k)} ${esc(k)}</span><b>${money(v)}</b></div>`).join('');
+  const rows = top.map(([k, v]) => `<div class="summary-row drill" data-drill="${esc(k)}" data-dtype="expense" data-doff="${UXM.offset}"><span>${catIcon(k)} ${esc(k)}</span><b>${money(v)} ›</b></div>`).join('');
   const buds = state.budgets.filter(b => !String(b.category).startsWith('__')).map(b => {
     const sp = month[b.category] || 0, amt = num(b.amount), pct = amt > 0 ? Math.min(100, sp / amt * 100) : 0;
     return `<div class="bud"><div class="summary-row"><span>${catIcon(b.category)} ${esc(b.category)} budget</span><b>${money(sp)} / ${money(amt)}</b></div><div class="bar ${sp > amt ? 'over' : ''}"><i style="width:${pct}%"></i></div></div>`;
@@ -786,7 +786,7 @@ function uxDay(d) {
 function uxHistInit() {
   if ($('history-month')) return;
   document.querySelector('#view-history .filters').insertAdjacentHTML('beforeend', '<select id="history-month"></select><select id="history-cat"></select>');
-  ['history-month', 'history-cat', 'history-type'].forEach(i => $(i).addEventListener('change', () => { HS.limit = 60; renderHistory(); }));
+  ['history-month', 'history-cat', 'history-type'].forEach(i => $(i).addEventListener('change', () => { HS.limit = 60; if (i === 'history-month') HS.sel = $(i).value; renderHistory(); }));
   $('search').addEventListener('input', () => { HS.limit = 60; });
 }
 function renderHistory() {
@@ -796,7 +796,7 @@ function renderHistory() {
   const cats = [...new Set(state.transactions.map(t => t.category).filter(Boolean))].sort();
   mSel.innerHTML = '<option value="">All time</option>' + months.map((m, i) => `<option value="${m}">${uxPeriodLabel(uxPeriodOfDate(m, SD))}${m === uxPeriod(0).start ? ' (current)' : ''}</option>`).join('');
   cSel.innerHTML = '<option value="">All categories</option>' + cats.map(c => `<option value="${esc(c)}">${catIcon(c)} ${esc(c)}</option>`).join('');
-  mSel.value = months.includes(mCur) ? mCur : ''; cSel.value = cats.includes(cCur) ? cCur : '';
+  const mWant = HS.sel === undefined ? uxPeriod(0).start : HS.sel, cWant = HS.catSel !== undefined ? HS.catSel : cCur; HS.catSel = undefined; mSel.value = months.includes(mWant) ? mWant : ''; cSel.value = cats.includes(cWant) ? cWant : ''; uxHistChips();
   const rows = state.transactions.slice().reverse().filter(t => (type === 'all' || t.type === type) && (!mSel.value || inPeriod(t, uxPeriodOfDate(mSel.value, SD))) && (!cSel.value || t.category === cSel.value) && (!q || [t.category, t.subcategory, t.product, t.note, t.date].join(' ').toLowerCase().includes(q))).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const sum = ty => rows.filter(t => t.type === ty && !isLoanTx(t)).reduce((s, t) => s + t.amount, 0);
   let html = `<div class="hist-sum"><span>${rows.length} transactions</span><span class="pos">+${money(sum('income'))}</span><span class="neg">−${money(sum('expense'))}</span></div>`, last = '';
@@ -860,7 +860,7 @@ function uxStartDayForm() {
     async (e, close) => {
       if (!e.target.closest('[data-save]')) return;
       const d = Math.round(num($('sd-day').value)); if (d < 1 || d > 31) return toast('Enter a day from 1 to 31.', 'error');
-      close(); UXM.offset = 0; HS.limit = 60;
+      close(); UXM.offset = 0; HS.limit = 60; HS.sel = undefined;
       try { localStorage.setItem('jamshi-startday', String(d)); } catch (err) {}
       const uid_ = String(state.user?.id || ''), row = state.budgets.find(x => x.category === '__monthstart' && String(x.userId || '') === uid_);
       if (row) row.amount = d; else state.budgets.push({ id: uid(), category: '__monthstart', amount: d, period: 'monthly', userId: uid_ });
@@ -1351,7 +1351,7 @@ function renderHistory() {
   const cats = [...new Set(state.transactions.map(t => t.category).filter(Boolean))].sort();
   mSel.innerHTML = '<option value="">All time</option>' + months.map(m => `<option value="${m}">${uxPeriodLabel(uxPeriodOfDate(m, SD))}${m === uxPeriod(0).start ? ' (current)' : ''}</option>`).join('');
   cSel.innerHTML = '<option value="">All categories</option>' + cats.map(c => `<option value="${esc(c)}">${catIcon(c)} ${esc(c)}</option>`).join('');
-  mSel.value = months.includes(mCur) ? mCur : ''; cSel.value = cats.includes(cCur) ? cCur : '';
+  const mWant = HS.sel === undefined ? uxPeriod(0).start : HS.sel, cWant = HS.catSel !== undefined ? HS.catSel : cCur; HS.catSel = undefined; mSel.value = months.includes(mWant) ? mWant : ''; cSel.value = cats.includes(cWant) ? cWant : ''; uxHistChips();
   const inRange = d => !mSel.value || inPeriod({ date: d }, uxPeriodOfDate(mSel.value, SD));
   const txs = type === 'payment' ? [] : state.transactions.slice().reverse().filter(t => (type === 'all' || t.type === type) && inRange(String(t.date).slice(0, 10)) && (!cSel.value || t.category === cSel.value) && (!q || [t.category, t.subcategory, t.product, t.note, t.date].join(' ').toLowerCase().includes(q)));
   const pl = (type === 'all' || type === 'payment') && !cSel.value ? pays.slice().reverse().filter(p => inRange(p.date) && (!q || [p.cardName, p.accName, p.note, p.date, 'card payment'].join(' ').toLowerCase().includes(q))) : [];
@@ -1435,3 +1435,153 @@ function uxVoucherSectionHTML(D) {
   if (!D.vouchers.length) return '';
   return `<h2 class="rp-sec">🎟️ Voucher balance</h2><table class="rp-t"><thead><tr><th>Voucher</th><th class="n">Spent</th><th class="n">Paid for it</th><th class="n">Balance</th><th class="n">To pay</th></tr></thead><tbody>${D.vouchers.map(v => `<tr><td>🎟️ ${esc(v.acc.name)}</td><td class="n">${money(v.spent)}</td><td class="n">${money(v.paidIn)}</td><td class="n pos-t">${money(Math.max(0, num(v.acc.balance)))}</td><td class="n ${v.plan && !v.plan.done ? 'neg-t' : ''}">${money(v.plan ? v.plan.remaining : 0)}</td></tr>`).join('')}</tbody></table><p class="rp-note">Things bought with a voucher are counted in the expense categories above. Money paid to settle a voucher is not counted as an expense, so nothing is counted twice.</p>`;
 }
+
+
+/* ===== Insights: charts (pure SVG, no libraries), trends and category drill-down ===== */
+const IN = { offset: 0, type: 'expense' };
+const CH_COLORS = ['#1769e0', '#e8590c', '#15945a', '#9c36b5', '#f59f00', '#0c8599', '#d6336c', '#5c940d', '#495057', '#7048e8'];
+function fmtK(v) { return v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(v)); }
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
+function chGrouped(labels, sets, o = {}) {
+  const W = 340, H = o.h || 180, L = 34, R = 6, T = 14, B = 24, n = labels.length;
+  const maxV = niceMax(Math.max(1, ...sets.flatMap(s => s.values))), gw = (W - L - R) / n, bw = Math.min(28, gw * 0.74 / sets.length), y = v => T + (H - T - B) * (1 - v / maxV);
+  let g = '';
+  for (let i = 0; i <= 5; i++) { const v = maxV * i / 5, yy = y(v); g += `<line x1="${L}" x2="${W - R}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 4}" y="${(yy + 3).toFixed(1)}" text-anchor="end" class="ch-t">${fmtK(v)}</text>`; }
+  labels.forEach((lab, i) => {
+    const cx = L + gw * i + gw / 2;
+    sets.forEach((s, j) => {
+      const v = s.values[i] || 0, x = cx - (bw * sets.length) / 2 + j * bw, yy = y(v), h = Math.max(0, H - B - yy), col = (s.colors && s.colors[i]) || s.color;
+      g += `<rect x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${Math.max(2, bw - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${col}"${o.dim && i !== n - 1 ? ' opacity=".55"' : ''}/>`;
+      if (v > 0 && n <= 8 && sets.length === 1) g += `<text x="${(x + bw / 2 - 1).toFixed(1)}" y="${(yy - 3).toFixed(1)}" text-anchor="middle" class="ch-v">${fmtK(v)}</text>`;
+    });
+    g += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" class="ch-t">${esc(lab)}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+}
+function chLine(lines, nDays, labels) {
+  const W = 340, H = 170, L = 34, R = 10, T = 12, B = 22, vals = lines.flatMap(l => l.values.filter(v => v !== null));
+  const maxV = niceMax(Math.max(1, ...vals)), x = i => L + (W - L - R) * (nDays <= 1 ? 0 : i / (nDays - 1)), y = v => T + (H - T - B) * (1 - v / maxV);
+  let g = '';
+  for (let i = 0; i <= 5; i++) { const v = maxV * i / 5, yy = y(v); g += `<line x1="${L}" x2="${W - R}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="var(--line)"/><text x="${L - 4}" y="${(yy + 3).toFixed(1)}" text-anchor="end" class="ch-t">${fmtK(v)}</text>`; }
+  lines.forEach((l, li) => {
+    const pts = l.values.map((v, i) => v === null ? null : [x(i), y(v)]).filter(Boolean); if (!pts.length) return;
+    const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+    if (l.area) g += `<path d="${d} L${pts[pts.length - 1][0].toFixed(1)} ${H - B} L${pts[0][0].toFixed(1)} ${H - B} Z" fill="${l.color}" opacity=".12"/>`;
+    g += `<path d="${d}" fill="none" stroke="${l.color}" stroke-width="${l.area ? 2.5 : 2}" stroke-linecap="round" stroke-linejoin="round"${l.dash ? ' stroke-dasharray="5 4"' : ''}/>`;
+    if (l.area) g += `<circle cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="3.5" fill="${l.color}"/>`;
+  });
+  labels.forEach(([i, t]) => { g += `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === nDays - 1 ? 'end' : 'middle'}" class="ch-t">${esc(t)}</text>`; });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+}
+function chDonut(items, total, label) {
+  const R = 70, C = 2 * Math.PI * R; let off = 0, g = '';
+  items.forEach(it => {
+    const len = total > 0 ? it.value / total * C : 0;
+    g += `<circle cx="100" cy="100" r="${R}" fill="none" stroke="${it.color}" stroke-width="28" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 100 100)"${it.drill ? ` data-drill="${esc(it.name)}" data-dtype="${IN.type}" data-doff="${IN.offset}" style="cursor:pointer"` : ''}/>`;
+    off += len;
+  });
+  return `<svg viewBox="0 0 200 200" role="img" class="donut">${g}<text x="100" y="98" text-anchor="middle" class="ch-big">${fmtK(total)}</text><text x="100" y="115" text-anchor="middle" class="ch-t">${label}</text></svg>`;
+}
+function inAgg(offset) {
+  const P = uxPeriod(offset), tx = state.transactions.filter(t => inPeriod(t, P) && !isLoanTx(t) && !isVoucherPay(t));
+  const sum = ty => tx.filter(t => t.type === ty).reduce((s, t) => s + t.amount, 0);
+  return { P, tx, spent: sum('expense'), income: sum('income') };
+}
+function inGroup(list) {
+  const g = {};
+  list.forEach(t => {
+    const c = String(t.category || '').trim() || 'Uncategorised', o = g[c] = g[c] || { name: c, total: 0, count: 0, subs: {} }; o.total += t.amount; o.count++;
+    const sn = String(t.subcategory || '').trim(); if (sn) { const so = o.subs[sn] = o.subs[sn] || { name: sn, total: 0, count: 0 }; so.total += t.amount; so.count++; }
+  });
+  return Object.values(g).filter(c => c.total > 0).sort((a, b) => b.total - a.total);
+}
+const inShort = ds => new Date(ds + 'T00:00:00').toLocaleDateString('en', { day: 'numeric', month: 'short' });
+const inDays = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5);
+function inLegend(items) { return `<div class="legend2">${items.map(i => `<span><i style="background:${i.color}"></i>${esc(i.name)}</span>`).join('')}</div>`; }
+function inHBars(rows, total, colors) {
+  const max = Math.max(1, ...rows.map(r => r.total));
+  return rows.map((r, i) => `<div class="hb-row"><span class="hb-l">${esc(r.name)}</span><div class="hb-track"><div class="hb-fill" style="width:${Math.max(3, r.total / max * 100).toFixed(0)}%;background:${colors ? colors[i % colors.length] : CH_COLORS[i % CH_COLORS.length]}"></div></div><span class="hb-v">${money(r.total)}<small>${total > 0 ? (r.total / total * 100).toFixed(0) : 0}%</small></span></div>`).join('');
+}
+function renderInsights() {
+  const root = $('insights-root'); if (!root) return;
+  const cur = inAgg(IN.offset), prev = inAgg(IN.offset - 1), P = cur.P, isCur = IN.offset === 0;
+  const exp = cur.tx.filter(t => t.type === 'expense'), inc = cur.tx.filter(t => t.type === 'income'), catsE = inGroup(exp), catsI = inGroup(inc);
+  const days = inDays(P.start, P.end) + 1, elapsed = isCur ? Math.max(1, Math.min(days, inDays(P.start, today()) + 1)) : days;
+  const net = cur.income - cur.spent, rate = cur.income > 0 ? net / cur.income * 100 : null, avg = cur.spent / elapsed, proj = isCur ? avg * days : cur.spent;
+  const delta = prev.spent > 0 ? (cur.spent - prev.spent) / prev.spent * 100 : null;
+  const dl = (v, goodDown) => v === null ? '' : `<span class="delta ${(v > 0) === goodDown ? 'bad' : 'good'}">${v > 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(0)}% vs last</span>`;
+  // highlights
+  const hl = [], pc = {}; inGroup(prev.tx.filter(t => t.type === 'expense')).forEach(c => { pc[c.name] = c.total; });
+  if (delta !== null) hl.push(`${delta >= 0 ? '📈' : '📉'} Spending is <b>${Math.abs(delta).toFixed(0)}% ${delta >= 0 ? 'higher' : 'lower'}</b> than last period (${money(cur.spent)} vs ${money(prev.spent)}).`);
+  if (catsE.length) hl.push(`🏆 <b>${esc(catsE[0].name)}</b> is your biggest expense: ${(catsE[0].total / cur.spent * 100).toFixed(0)}% of spending.`);
+  const ch = catsE.map(c => ({ n: c.name, d: c.total - (pc[c.name] || 0) })).sort((a, b) => b.d - a.d);
+  if (ch.length && ch[0].d > 0 && prev.spent > 0) hl.push(`⚠️ <b>${esc(ch[0].n)}</b> is up ${money(ch[0].d)} compared with last period.`);
+  const dn = ch.length ? ch[ch.length - 1] : null; if (dn && dn.d < 0) hl.push(`✅ <b>${esc(dn.n)}</b> is down ${money(-dn.d)} compared with last period.`);
+  if (cur.income > 0) hl.push(net >= 0 ? `💰 You saved <b>${rate.toFixed(0)}%</b> of your income (${money(net)}).` : `🚨 You spent <b>${money(-net)}</b> more than you earned.`);
+  if (isCur && cur.spent > 0 && elapsed < days) hl.push(`🔮 At this pace you will spend about <b>${money(proj)}</b> by ${inShort(P.end)}.`);
+  // 6-period trend
+  const series = [5, 4, 3, 2, 1, 0].map(i => inAgg(IN.offset - i));
+  const trend = chGrouped(series.map(a => inShort(a.P.start)), [{ name: 'Income', color: '#15945a', values: series.map(a => a.income) }, { name: 'Spending', color: '#dc4c4c', values: series.map(a => a.spent) }]);
+  // pace
+  const pd = Math.max(days, inDays(prev.P.start, prev.P.end) + 1), cumOf = (A, len, upTo) => { const d = new Array(len).fill(0); A.tx.filter(t => t.type === 'expense').forEach(t => { const i = inDays(A.P.start, String(t.date).slice(0, 10)); if (i >= 0 && i < len) d[i] += t.amount; }); let s = 0; return d.map((v, i) => { s += v; return i < upTo ? s : null; }); };
+  const lenCur = days, lenPrev = inDays(prev.P.start, prev.P.end) + 1;
+  const pace = chLine([{ values: cumOf(prev, pd, lenPrev), color: '#adb5bd', dash: true }, { values: cumOf(cur, pd, isCur ? elapsed : lenCur), color: '#1769e0', area: true }], pd, [[0, inShort(P.start)], [Math.floor((pd - 1) / 2), ''], [pd - 1, inShort(P.end)]]);
+  // donut
+  const list = IN.type === 'expense' ? catsE : catsI, totalT = IN.type === 'expense' ? cur.spent : cur.income;
+  const top = list.slice(0, 7).map((c, i) => ({ name: c.name, value: c.total, color: CH_COLORS[i % CH_COLORS.length], drill: true })), restV = list.slice(7).reduce((s, c) => s + c.total, 0);
+  if (restV > 0) top.push({ name: 'Other', value: restV, color: '#ced4da', drill: false });
+  const legend = top.map(it => `<div class="leg-row${it.drill ? ' drill' : ''}"${it.drill ? ` data-drill="${esc(it.name)}" data-dtype="${IN.type}" data-doff="${IN.offset}"` : ''}><i class="dot" style="background:${it.color}"></i><span class="lg-n">${it.drill ? catIcon(it.name) + ' ' : ''}${esc(it.name)}</span><span class="lg-v">${money(it.value)}<small>${totalT > 0 ? (it.value / totalT * 100).toFixed(0) : 0}%</small></span>${it.drill ? '<em>›</em>' : ''}</div>`).join('');
+  // weekday
+  const wd = [0, 0, 0, 0, 0, 0, 0]; exp.forEach(t => { wd[(new Date(String(t.date).slice(0, 10) + 'T00:00:00').getDay() + 6) % 7] += t.amount; });
+  const wmax = Math.max(...wd), wdChart = chGrouped(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], [{ name: 'Spent', color: '#1769e0', colors: wd.map(v => v === wmax && v > 0 ? '#e8590c' : '#1769e0'), values: wd }], { h: 150 });
+  const big = exp.slice().sort((a, b) => b.amount - a.amount).slice(0, 5);
+  root.innerHTML = `<div class="period-bar in-bar"><button data-iper="-1" aria-label="Previous period">‹</button><div class="per-label">📅 ${uxPeriodLabel(P)}<small>${isCur ? 'Current period' : 'Past period'} · ${days} days</small></div><button data-iper="1" aria-label="Next period" ${IN.offset >= 0 ? 'disabled' : ''}>›</button></div>
+  <div class="in-kpis"><div class="in-kpi"><small>Spent</small><b class="neg">${money(cur.spent)}</b>${dl(delta, true)}</div><div class="in-kpi"><small>Income</small><b class="pos">${money(cur.income)}</b>${dl(prev.income > 0 ? (cur.income - prev.income) / prev.income * 100 : null, false)}</div><div class="in-kpi"><small>Net saved</small><b class="${net < 0 ? 'neg' : 'pos'}">${net < 0 ? '−' : ''}${money(Math.abs(net))}</b><span class="delta">${rate === null ? '—' : rate.toFixed(0) + '% of income'}</span></div><div class="in-kpi"><small>Daily average</small><b>${money(avg)}</b><span class="delta">${isCur && elapsed < days ? 'Projected ' + money(proj) : days + ' days'}</span></div></div>
+  <div class="in-card"><h3 class="in-title">Highlights</h3>${hl.length ? `<ul class="in-hl">${hl.map(x => `<li>${x}</li>`).join('')}</ul>` : '<p class="empty">Add some transactions to see insights.</p>'}</div>
+  <div class="in-card"><h3 class="in-title">Income vs spending <small>last 6 periods</small></h3>${inLegend([{ name: 'Income', color: '#15945a' }, { name: 'Spending', color: '#dc4c4c' }])}<div class="chart">${trend}</div></div>
+  <div class="in-card"><h3 class="in-title">Spending pace <small>running total</small></h3>${inLegend([{ name: 'This period', color: '#1769e0' }, { name: 'Last period', color: '#adb5bd' }])}<div class="chart">${pace}</div></div>
+  <div class="in-card"><h3 class="in-title">Where it goes <small>tap a category</small></h3><div class="seg"><button type="button" data-itype="expense" class="${IN.type === 'expense' ? 'on' : ''}">Expenses</button><button type="button" data-itype="income" class="${IN.type === 'income' ? 'on' : ''}">Income</button></div>${list.length ? `<div class="donut-wrap">${chDonut(top, totalT, IN.type === 'expense' ? 'spent' : 'earned')}</div><div class="legend-list">${legend}</div>` : '<p class="empty">Nothing recorded in this period.</p>'}</div>
+  <div class="in-card"><h3 class="in-title">By day of week <small>spending</small></h3><div class="chart">${wdChart}</div></div>
+  <div class="in-card"><h3 class="in-title">Largest expenses</h3>${big.length ? big.map(txRow).join('') : '<p class="empty">No expenses in this period.</p>'}</div>`;
+}
+function uxInsightsRefresh() { const v = $('view-insights'); if (v && v.classList.contains('active')) renderInsights(); }
+function uxDrill(name, type, offset) {
+  const per = i => inAgg(offset - i), cur = per(0), prev = per(1), key = t => String(t.category || '').trim() || 'Uncategorised';
+  const mine = a => a.tx.filter(t => t.type === type && key(t) === name), sum = l => l.reduce((s, t) => s + t.amount, 0);
+  const rows = mine(cur), total = sum(rows), all = sum(cur.tx.filter(t => t.type === type)), ptotal = sum(mine(prev));
+  const g = inGroup(rows)[0], subs = g ? Object.values(g.subs).sort((a, b) => b.total - a.total) : [], rest = total - subs.reduce((s, x) => s + x.total, 0);
+  const subRows = subs.map(x => ({ name: x.name, total: x.total })); if (subs.length && rest > 0.005) subRows.push({ name: 'No subcategory', total: rest });
+  const series = [5, 4, 3, 2, 1, 0].map(i => sum(mine(per(i)))), labels = [5, 4, 3, 2, 1, 0].map(i => inShort(per(i).P.start));
+  const dtxt = ptotal > 0 ? ` · ${total >= ptotal ? '▲' : '▼'} ${Math.abs((total - ptotal) / ptotal * 100).toFixed(0)}% vs last period` : '';
+  const big = rows.slice().sort((a, b) => b.amount - a.amount).slice(0, 5);
+  uxSheet(`<div class="sheet-ic">${catIcon(name)}</div><h3>${esc(name)}</h3><div class="sheet-amt ${type}">${money(total)}</div><p>${uxPeriodLabel(cur.P)}<br>${all > 0 ? (total / all * 100).toFixed(0) : 0}% of ${type === 'expense' ? 'spending' : 'income'} · ${rows.length} transaction${rows.length === 1 ? '' : 's'}${dtxt}</p><h4 class="mini-title">Subcategories</h4>${subRows.length ? `<div class="hb">${inHBars(subRows, total)}</div>` : '<p class="empty">No subcategories were recorded for this category.</p>'}<h4 class="mini-title">Trend · last 6 periods</h4><div class="chart">${chGrouped(labels, [{ name, color: '#1769e0', values: series }], { h: 150, dim: true })}</div><h4 class="mini-title">Largest transactions</h4>${big.map(txRow).join('') || '<p class="empty">None.</p>'}<div class="sheet-btns"><button data-do="hist">📄 See all in History</button><button data-close>Close</button></div>`,
+    (e, close) => { if (e.target.closest('[data-do="hist"]')) { close(); HS.sel = cur.P.start; HS.catSel = name; HS.limit = 60; $('history-type').value = type; switchView('history'); renderHistory(); } });
+}
+function uxHistChips() {
+  let box = $('hist-chips');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'hist-chips'; box.className = 'chips hist-chips'; document.querySelector('#view-history .filters').insertAdjacentElement('beforebegin', box);
+    box.addEventListener('click', e => { const b = e.target.closest('[data-hper]'); if (!b) return; HS.limit = 60; HS.sel = b.dataset.hper === 'cur' ? uxPeriod(0).start : b.dataset.hper === 'last' ? uxPeriod(-1).start : ''; renderHistory(); });
+  }
+  const v = $('history-month').value;
+  box.innerHTML = `<button type="button" class="chip ${v === uxPeriod(0).start ? 'on' : ''}" data-hper="cur">This period</button><button type="button" class="chip ${v === uxPeriod(-1).start ? 'on' : ''}" data-hper="last">Last period</button><button type="button" class="chip ${v === '' ? 'on' : ''}" data-hper="all">All time</button>`;
+}
+function uxHomeTrend() {
+  let box = $('home-trend');
+  if (!box) { const h = $('dashboard-cards') && $('dashboard-cards').previousElementSibling; if (!h) return; box = document.createElement('div'); box.id = 'home-trend'; h.parentNode.insertBefore(box, h); box.addEventListener('click', () => switchView('insights')); }
+  const series = [5, 4, 3, 2, 1, 0].map(i => inAgg(UXM.offset - i));
+  if (!series.some(a => a.spent > 0)) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="in-card home-trend"><h3 class="in-title">Spending trend <small>last 6 periods · tap for insights ›</small></h3><div class="chart">${chGrouped(series.map(a => inShort(a.P.start)), [{ name: 'Spent', color: '#1769e0', values: series.map(a => a.spent) }], { h: 130, dim: true })}</div></div>`;
+}
+function switchView(name) {
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${name}`));
+  document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === name));
+  $('page-title').textContent = ({ dashboard: 'Dashboard', history: 'Transactions', insights: 'Insights', add: 'Add Transaction', accounts: 'Accounts & Cards', settings: 'Settings' })[name] || 'Spending Tracker';
+  if (name === 'insights') renderInsights();
+  window.scrollTo(0, 0);
+}
+document.addEventListener('click', e => {
+  const p = e.target.closest('[data-iper]'); if (p) { if (!p.disabled) { IN.offset = Math.min(0, IN.offset + (+p.dataset.iper === -1 ? -1 : 1)); renderInsights(); } return; }
+  const t = e.target.closest('[data-itype]'); if (t) { IN.type = t.dataset.itype; renderInsights(); return; }
+  const d = e.target.closest('[data-drill]'); if (d) uxDrill(d.dataset.drill, d.dataset.dtype || 'expense', +d.dataset.doff || 0);
+});
